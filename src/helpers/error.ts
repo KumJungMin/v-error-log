@@ -1,10 +1,10 @@
-import { ViewModel } from "../types";
+import type { ViewModel } from "../types";
 import { formatComponentName, generateComponentTrace } from "./component";
 
 export function beautifyError(
   error: Error,
   vm?: ViewModel,
-  lifecycleHook?: string | null,
+  errorSource?: string | null,
 ): string {
   const messageParts: string[] = [`Error: ${error.message}`];
 
@@ -12,7 +12,7 @@ export function beautifyError(
     const componentName = formatComponentName(vm, false);
     messageParts.push(`Component: ${componentName}`);
 
-    if (lifecycleHook) messageParts.push(`Lifecycle Hook: ${lifecycleHook}`);
+    if (errorSource) messageParts.push(`Error Source: ${errorSource}`);
     messageParts.push(generateComponentTrace(vm));
   }
   if (error.stack) messageParts.push(`\n\n${error.stack}`);

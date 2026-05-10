@@ -1,74 +1,81 @@
-import type { ViewModel, TreeItem } from '../types';
+import type { ViewModel } from "../types";
 
-const ROOT_COMPONENT_NAME = '<Root>';
-const ANONYMOUS_COMPONENT_NAME = '<Anonymous>';
+const ROOT_COMPONENT_NAME = "<Root>";
+const ANONYMOUS_COMPONENT_NAME = "<Anonymous>";
 
 export function generateComponentTrace(vm?: ViewModel): string {
-  const hasParentInstance = vm && vm.$parent;
+  const tree = normalizeComponentStack(vm);
 
-  if (hasParentInstance) {
-    const tree = stackTrace(vm);
+  if (tree.length > 0) {
     return formatTree(tree);
   }
+
   return `\n\n(found in ${formatComponentName(vm)})`;
-}
-
-function stackTrace(vm: ViewModel): TreeItem[] {
-  const tree: TreeItem[] = [];
-  let currentRecursiveSequence = 0;
-
-  while (vm) {
-    if (tree.length > 0) {
-      const last: TreeItem = tree[tree.length - 1];
-
-      if (last?.constructor === vm.constructor) {
-        currentRecursiveSequence++;
-        vm = vm.$parent;
-        continue;
-      } else if (currentRecursiveSequence > 0) {
-        tree[tree.length - 1] = [last as ViewModel, currentRecursiveSequence];
-        currentRecursiveSequence = 0;
-      }
-    }
-    tree.push(vm);
-    vm = vm.$parent;
-  }
-  return tree;
-}
-
-function formatTree(tree: TreeItem[]) {
-  const stackTreeList = (i: number, vm: TreeItem) => {
-    const prefix = i === 0 ? '---> ' : ' '.repeat(5 + i * 2);
-    const stackedTree = Array.isArray(vm)
-      ? `${formatComponentName(vm[0])}... (${vm[1]} recursive calls)`
-      : formatComponentName(vm);
-
-    return `${prefix} ${stackedTree}`;
-  };
-
-  const result = tree.map((vm, i) => stackTreeList(i, vm)).join('\n');
-
-  return `\n\nfound in\n\n${result}`;
 }
 
 export function formatComponentName(
   vm?: ViewModel,
   includeFile = true,
 ): string {
-  if (!vm || !vm.$options) return ANONYMOUS_COMPONENT_NAME;
-  if (vm.$root === vm) return ROOT_COMPONENT_NAME;
+  if (!vm) return ANONYMOUS_COMPONENT_NAME;
+  if (vm.isRoot) return ROOT_COMPONENT_NAME;
 
-  const options = vm.$options;
-  const file = options.__file;
-  let name = options.name || options._componentTag || options.__name;
-
-  if (!name && file) {
-    const match = file.match(/([^/\\]+)\.vue$/);
-    if (match) name = match[1];
-  }
-
+  const name =
+    vm.name?.trim() || extractComponentName(vm.stack) || extractFileName(vm.filePath);
   const componentName = name ? `<${name}>` : ANONYMOUS_COMPONENT_NAME;
-  const filePath = file && includeFile ? ` at ${file}` : '';
+  const filePath = vm.filePath && includeFile ? `at ${vm.filePath}` : "";
 
   return filePath ? `${componentName} ${filePath}` : componentName;
+}
+
+function normalizeComponentStack(vm?: ViewModel): string[] {
+  if (!vm?.stack) return [];
+
+  const entries = Array.isArray(vm.stack) ? vm.stack : vm.stack.split("\n");
+
+  return entries
+    .map((entry) => extractComponentName(entry))
+    .filter((name): name is string => Boolean(name));
+}
+
+function formatTree(tree: string[]) {
+  const result = tree
+    .map((componentName, index) => {
+      const prefix = index === 0 ? "--->" : " ".repeat(4 + index * 2);
+      return `${prefix} ${formatComponentName({ name: componentName }, false)}`;
+    })
+    .join("\n");
+
+  return `\n\nfound in\n\n${result}`;
+}
+
+function extractComponentName(stack?: string | string[] | null): string | null {
+  if (!stack) return null;
+
+  const firstEntry = Array.isArray(stack)
+    ? stack[0]
+    : stack
+        .split("\n")
+        .map((line) => line.trim())
+        .find(Boolean);
+
+  if (!firstEntry) return null;
+
+  const reactMatch =
+    firstEntry.match(/^at\s+([A-Za-z0-9_$.]+)/) ??
+    firstEntry.match(/^in\s+([A-Za-z0-9_$.]+)/);
+
+  if (reactMatch?.[1]) return reactMatch[1];
+  if (firstEntry.startsWith("<") && firstEntry.endsWith(">")) {
+    return firstEntry.slice(1, -1);
+  }
+
+  return firstEntry.trim();
+}
+
+function extractFileName(filePath?: string): string | null {
+  if (!filePath) return null;
+
+  const match = filePath.match(/([^/\\]+)\.[a-z0-9]+$/i);
+  return match?.[1] ?? null;
 }
